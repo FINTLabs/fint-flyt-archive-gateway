@@ -72,6 +72,9 @@ dependencies {
     implementation(libs.flyt.cache)
     implementation(libs.flyt.security.starter)
 
+    // The FINT models bring Jackson 2.22.1, which has CVE-2026-89425, CVE-2026-89407, CVE-2026-91777, CVE-2026-91776,
+    // CVE-2026-83557, CVE-2026-68497 and CVE-2026-19032.
+    implementation(platform(libs.jackson2.bom))
     implementation(libs.fint.arkiv.resource.model)
     implementation(libs.fint.administrasjon.resource.model)
     // AbstractCollectionResources.getTypeReference() returns Jackson 2's TypeReference; the FINT model brings it at runtime.
