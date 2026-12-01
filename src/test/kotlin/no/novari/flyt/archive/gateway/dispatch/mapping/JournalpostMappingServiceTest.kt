@@ -15,9 +15,9 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.kotlin.mock
-import org.mockito.kotlin.whenever
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.module.kotlin.readValue
+import java.time.Duration
 import java.time.Instant
 
 class JournalpostMappingServiceTest {
@@ -27,9 +27,9 @@ class JournalpostMappingServiceTest {
             .also { FintArchiveJacksonConfiguration().avskrivningSerialization().customize(it) }
             .build()
 
-    private val journalpostTypeResourceCache: FlytCache<String, JournalpostTypeResource> =
-        mock<FlytCache<String, JournalpostTypeResource>>().also {
-            whenever(it.get("incoming-type")).thenReturn(JournalpostTypeResource().apply { kode = "I" })
+    private val journalpostTypeResourceCache =
+        FlytCache<String, JournalpostTypeResource>("journalposttype", Duration.ofDays(1)).apply {
+            put("incoming-type", JournalpostTypeResource().apply { kode = "I" })
         }
 
     private val journalpostMappingService =
@@ -119,8 +119,7 @@ class JournalpostMappingServiceTest {
 
     @Test
     fun `omits entire avskrivning from serialized journalpost for other types`() {
-        whenever(journalpostTypeResourceCache.get("outgoing-type"))
-            .thenReturn(JournalpostTypeResource().apply { kode = "U" })
+        journalpostTypeResourceCache.put("outgoing-type", JournalpostTypeResource().apply { kode = "U" })
         val dto =
             JournalpostDto(
                 journalposttype = "outgoing-type",

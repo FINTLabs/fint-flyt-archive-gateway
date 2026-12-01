@@ -13,22 +13,22 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.NullAndEmptySource
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.kotlin.mock
-import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.springframework.web.client.ResourceAccessException
+import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
 class AvskrivningMappingServiceTest {
-    private val journalpostTypeResourceCache: FlytCache<String, JournalpostTypeResource> = mock()
+    private val journalpostTypeResourceCache =
+        FlytCache<String, JournalpostTypeResource>("journalposttype", Duration.ofDays(1))
     private val fintArchiveResourceClient: FintArchiveResourceClient = mock()
     private val service = AvskrivningMappingService(journalpostTypeResourceCache, fintArchiveResourceClient)
     private val incomingType = "https://example.com/arkiv/kodeverk/journalposttype/systemid/42"
 
     private fun incomingJournalpost(avskrivning: AvskrivningDto): JournalpostDto {
-        whenever(journalpostTypeResourceCache.get(incomingType))
-            .thenReturn(JournalpostTypeResource().apply { kode = "I" })
+        journalpostTypeResourceCache.put(incomingType, JournalpostTypeResource().apply { kode = "I" })
         return JournalpostDto(journalposttype = incomingType, avskrivning = avskrivning)
     }
 
@@ -76,7 +76,7 @@ class AvskrivningMappingServiceTest {
     @ValueSource(strings = ["U", "N", "X", "i", ""])
     fun `omits entire avskrivning for other journalpost types regardless of date or link suffix`(code: String) {
         val type = "https://example.com/arkiv/kodeverk/journalposttype/systemid/I"
-        whenever(journalpostTypeResourceCache.get(type)).thenReturn(JournalpostTypeResource().apply { kode = code })
+        journalpostTypeResourceCache.put(type, JournalpostTypeResource().apply { kode = code })
         val dto = JournalpostDto(journalposttype = type, avskrivning = AvskrivningDto("invalid date", "TE"))
 
         assertThat(service.toAvskrivning(dto)).isNull()
@@ -108,7 +108,8 @@ class AvskrivningMappingServiceTest {
 
         assertThat(result.avskrivningsmate).isEqualTo("TE")
         assertThat(result.avskrivningsdato).isNotNull()
-        verify(journalpostTypeResourceCache).put(listOf(incomingType, codeLink), type)
+        assertThat(journalpostTypeResourceCache.getOrNull(incomingType)).isSameAs(type)
+        assertThat(journalpostTypeResourceCache.getOrNull(codeLink)).isSameAs(type)
     }
 
     @Test

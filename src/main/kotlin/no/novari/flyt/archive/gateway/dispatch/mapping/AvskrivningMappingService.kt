@@ -30,7 +30,7 @@ class AvskrivningMappingService(
     }
 
     private fun getJournalpostTypeCode(journalposttype: String): String {
-        journalpostTypeResourceCache.get(journalposttype)?.kode?.let { return it }
+        journalpostTypeResourceCache.getOrNull(journalposttype)?.kode?.let { return it }
 
         val types =
             try {
