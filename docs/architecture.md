@@ -43,8 +43,8 @@ C4Context
   from file-service.
 - **acos-gateway and egrunnerverv-gateway** look up the sak of an archived instance over
   `/api/intern-klient/arkiv/saker`, with a token for `fint-flyt-authorization-oauth2-client`, the
-  shared client for internal calls. This replaced the `arkiv-noark-sak` request/reply topics
-  (FFS-2391, removed in FFS-2400).
+  shared client for internal calls. This replaced Kafka request/reply on the `arkiv-noark-sak` topics
+  (FFS-2391). FFS-2400 removed the consumers; the topics are left on the cluster without a consumer.
 - **FINT Arkiv** is called with the FINT client of the org. Tokens come from NAM (not shown).
 - **Slack** gets an alert when a dispatch call to the archive fails.
 
@@ -115,7 +115,7 @@ C4Component
     Rel(caseDispatch, fintClient, "Posts")
     Rel(records, fintClient, "Posts")
     Rel(records, fileClient, "Fetches")
-    Rel(fintClient, fint, "POST, GET", "HTTPS")
+    Rel(fintClient, fint, "POST, PUT, GET", "HTTPS")
     Rel(fileClient, file, "GET", "HTTP")
 
     UpdateRelStyle(kafka, consumer, $textColor="#3B82F6", $lineColor="#3B82F6", $offsetX="-35", $offsetY="-30")
