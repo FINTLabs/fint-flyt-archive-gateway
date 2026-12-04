@@ -35,10 +35,11 @@ class InstanceMappedEventListener(
     private val instanceDispatchedEventProducerService: InstanceDispatchedEventProducerService,
     private val instanceErrorEventProducerService: InstanceErrorEventProducerService,
 ) {
-    // One instance per poll, and up to 30 minutes to dispatch it.
+    // One instance per poll, and up to 30 minutes to dispatch it. The idle timeout must exceed the poll interval,
+    // or Kafka can close the connection while an instance is being dispatched.
     @KafkaListener(
         topics = ["#{@instanceMappedTopic.name}"],
-        properties = ["max.poll.records=1", "max.poll.interval.ms=1800000"],
+        properties = ["max.poll.records=1", "max.poll.interval.ms=1800000", "connections.max.idle.ms=1860000"],
     )
     fun on(
         archiveInstance: ArchiveInstance,
