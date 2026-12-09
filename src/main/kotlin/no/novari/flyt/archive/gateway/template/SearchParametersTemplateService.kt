@@ -139,11 +139,6 @@ class SearchParametersTemplateService {
                                             defined = true,
                                             value = "true",
                                         ),
-                                        ValuePredicate(
-                                            key = "klasseringKlassifikasjonssystem",
-                                            defined = true,
-                                            notValue = "",
-                                        ),
                                     ),
                                 ),
                         ),
