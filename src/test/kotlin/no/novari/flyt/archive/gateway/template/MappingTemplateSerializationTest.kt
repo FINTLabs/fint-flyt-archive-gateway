@@ -18,6 +18,24 @@ class MappingTemplateSerializationTest {
     }
 
     @Test
+    fun `classification system and class ID only require classification and a nonempty order`() {
+        val json = objectMapper.readTree(objectMapper.writeValueAsString(archiveTemplateService.createTemplate()))
+        val searchParameters =
+            json["rootObjectTemplate"]["objectTemplates"].single {
+                it["elementConfig"]["key"].asString() == "caseSearchParameters"
+            }["template"]["valueTemplates"]
+        val expectedConditions =
+            objectMapper.readTree(
+                """[[{"key":"klassering","defined":true,"value":"true"},{"key":"klasseringRekkefolge","defined":true,"notValue":""}]]""",
+            )
+
+        listOf("klasseringKlassifikasjonssystem", "klasseringKlasseId").forEach { key ->
+            val config = searchParameters.single { it["elementConfig"]["key"].asString() == key }["elementConfig"]
+            assertThat(config["enableDependency"]["hasAnyCombination"]).isEqualTo(expectedConditions)
+        }
+    }
+
+    @Test
     fun `serialized API template includes nested avskrivning with date and inline choices`() {
         val json = objectMapper.readTree(objectMapper.writeValueAsString(archiveTemplateService.createTemplate()))
         val journalpost =

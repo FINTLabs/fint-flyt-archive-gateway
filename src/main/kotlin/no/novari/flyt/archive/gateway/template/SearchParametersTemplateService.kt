@@ -139,6 +139,11 @@ class SearchParametersTemplateService {
                                             defined = true,
                                             value = "true",
                                         ),
+                                        ValuePredicate(
+                                            key = "klasseringRekkefolge",
+                                            defined = true,
+                                            notValue = "",
+                                        ),
                                     ),
                                 ),
                         ),
