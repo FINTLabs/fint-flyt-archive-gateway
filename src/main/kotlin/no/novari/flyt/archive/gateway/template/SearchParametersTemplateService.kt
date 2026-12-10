@@ -140,7 +140,7 @@ class SearchParametersTemplateService {
                                             value = "true",
                                         ),
                                         ValuePredicate(
-                                            key = "klasseringKlassifikasjonssystem",
+                                            key = "klasseringRekkefolge",
                                             defined = true,
                                             notValue = "",
                                         ),
