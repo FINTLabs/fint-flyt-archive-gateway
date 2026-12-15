@@ -7,7 +7,6 @@ import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.tags.Tag
-import no.novari.fint.model.resource.arkiv.noark.SakResource
 import no.novari.flyt.security.UrlPaths.INTERNAL_API
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
@@ -45,7 +44,7 @@ class CaseController(
             ),
             ApiResponse(
                 responseCode = "502",
-                description = "FINT svarte med feil eller kunne ikke nås.",
+                description = "FINT svarte med feil, kunne ikke nås eller ga en sak uten tittel.",
                 content = [
                     Content(
                         mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
@@ -72,12 +71,13 @@ class CaseController(
         @PathVariable caseNumber: String,
     ): ResponseEntity<CaseTitle> {
         val mappeId = "$caseYear/$caseNumber"
+        val sak =
+            caseService.findByMappeId(mappeId)
+                ?: throw ResponseStatusException(HttpStatus.NOT_FOUND, "Case with mappeId=$mappeId could not be found")
+        // 404 means no such case. A case without a title is an incomplete answer from FINT, not a missing case.
         val title =
-            caseService.findByMappeId(mappeId)?.let(SakResource::getTittel)
-                ?: throw ResponseStatusException(
-                    HttpStatus.NOT_FOUND,
-                    "Case with mappeId=$mappeId could not be found",
-                )
+            sak.tittel?.takeIf(String::isNotBlank)
+                ?: throw ResponseStatusException(HttpStatus.BAD_GATEWAY, "FINT returned a case without tittel")
 
         return ResponseEntity.ok(CaseTitle(title))
     }

@@ -127,6 +127,19 @@ class ErrorStatusHttpTest(
         assertThat(get(CLIENT_PATH).status).isEqualTo(502)
     }
 
+    // A case without a title is an incomplete answer from FINT, not a missing case, so not «Ingen treff».
+    @ParameterizedTest
+    @ValueSource(strings = ["{}", """{"tittel":null}""", """{"tittel":""}""", """{"tittel":" "}"""])
+    fun `sak without tittel gives 502 for the title`(body: String) {
+        fint = FintAnswer(200, body)
+
+        val response = get(TITLE_PATH)
+
+        assertThat(response.status).isEqualTo(502)
+        assertProblemDetail(response)
+        assertThat(response.body?.get("detail")?.asString()).isEqualTo("FINT returned a case without tittel")
+    }
+
     @Test
     fun `FINT not reachable gives 502`() {
         fintBaseUrl = "http://localhost:1"

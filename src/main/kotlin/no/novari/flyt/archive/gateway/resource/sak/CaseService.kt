@@ -29,9 +29,10 @@ class CaseService(
     fun findByArchiveInstanceIdWithFilteredJournalposts(archiveInstanceId: String): SakResource? {
         val caseAndJournalpostIds = extractCaseAndJournalpostIds(archiveInstanceId)
         val sakResource = findByMappeId(caseAndJournalpostIds.caseId) ?: return null
-        val journalposts: List<JournalpostResource> = sakResource.journalpost?.toList() ?: emptyList()
+        // An explicit type, because the FINT model annotates the elements with javax.validation.Valid.
+        val journalposts: List<JournalpostResource?> = sakResource.journalpost.orEmpty()
         sakResource.journalpost =
-            journalposts.filter { journalpostResource ->
+            journalposts.filterNotNull().filter { journalpostResource ->
                 caseAndJournalpostIds.journalpostIds.contains(journalpostResource.journalPostnummer)
             }
         return sakResource
