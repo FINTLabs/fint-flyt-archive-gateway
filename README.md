@@ -14,12 +14,12 @@ frontend and other FLYT services. C4 diagrams are in [docs/architecture.md](docs
 
 Base path: `/api/intern/arkiv`, for FLYT users.
 
-| Method | Path                                                | Description                                                                                            | Response                                                                                                                                                                                                           |
-|--------|-----------------------------------------------------|--------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `GET`  | `/saker/{caseYear}/{caseNumber}/tittel`             | Fetches the case title for the given Noark `mappeId`.                                                  | `200 OK` with `{ "value": "<title>" }`; `404` if unknown.                                                                                                                                                          |
-| `GET`  | `/kodeverk/{type}`                                  | Returns cached kodeverk entries (administrativEnhet, arkivdel, dokumentstatus, journalposttype, etc.). | `200 OK` array of `ResourceReference { "id": "<selfLink>", "displayName": "[code] Name #systemId" }`; arkivressurs also exposes `functionalId`, `name`, and `technicalId`, using empty strings for missing values. |
-| `GET`  | `/kodeverk/klassifikasjonssystem`                   | Lists all klassifikasjonssystemer with their IDs and titles.                                           | `200 OK` array.                                                                                                                                                                                                    |
-| `GET`  | `/kodeverk/klasse?klassifikasjonssystemLink=<link>` | Lists classes that belong to a klassifikasjonssystem link.                                             | `200 OK` array; `404` if the system is missing.                                                                                                                                                                    |
+| Method | Path                                                | Description                                                                                            | Response                                                                                                                                                                                                                                                               |
+| ------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/saker/{caseYear}/{caseNumber}/tittel`             | Fetches the case title for the given Noark `mappeId`.                                                  | `200 OK` with `{ "value": "<title>" }`; `404` if unknown; `502` if FINT fails; `504` if FINT times out.                                                                                                                                                                |
+| `GET`  | `/kodeverk/{type}`                                  | Returns cached kodeverk entries (administrativEnhet, arkivdel, dokumentstatus, journalposttype, etc.). | `200 OK` array of `ResourceReference { "id": "<selfLink>", "displayName": "[code] Name #systemId" }`; arkivressurs also exposes `functionalId`, `name`, and `technicalId`, using empty strings for missing values. Entries without a self link are skipped and logged. |
+| `GET`  | `/kodeverk/klassifikasjonssystem`                   | Lists all klassifikasjonssystemer with their IDs and titles.                                           | `200 OK` array.                                                                                                                                                                                                                                                        |
+| `GET`  | `/kodeverk/klasse?klassifikasjonssystemLink=<link>` | Lists classes that belong to a klassifikasjonssystem link.                                             | `200 OK` array, empty if the system has no classes; classes without `klasseId` are skipped; `404` if the system is unknown.                                                                                                                                            |
 
 The archive mapping template is served by `intgr-conf-service` at `GET /api/intern/konfigurasjoner/arkiv/template`.
 
@@ -28,10 +28,13 @@ The archive mapping template is served by `intgr-conf-service` at `GET /api/inte
 Base path: `/api/intern-klient/arkiv`, for other FLYT services (acos-gateway and egrunnerverv-gateway). Only tokens
 from `fint-flyt-authorization-oauth2-client` are accepted.
 
-| Method | Path                             | Description                                                                                       | Response                                                                                        |
-|--------|----------------------------------|---------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------|
-| `GET`  | `/saker/{caseYear}/{caseNumber}` | Fetches the sak for the given Noark `mappeId`.                                                    | `200 OK` with `SakResource`; `404` if unknown; `5xx` if FINT fails.                             |
-| `GET`  | `/saker?archiveInstanceId=<id>`  | Fetches the sak with only the journalposter listed in the archive instance id (`2024/123-[1,2]`). | `200 OK` with `SakResource`; `400` if the id is invalid; `404` if unknown; `5xx` if FINT fails. |
+| Method | Path                             | Description                                                                                       | Response                                                                                                                 |
+| ------ | -------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `GET`  | `/saker/{caseYear}/{caseNumber}` | Fetches the sak for the given Noark `mappeId`.                                                    | `200 OK` with `SakResource`; `404` if unknown; `502` if FINT fails; `504` if FINT times out.                             |
+| `GET`  | `/saker?archiveInstanceId=<id>`  | Fetches the sak with only the journalposter listed in the archive instance id (`2024/123-[1,2]`). | `200 OK` with `SakResource`; `400` if the id is invalid; `404` if unknown; `502` if FINT fails; `504` if FINT times out. |
+
+Errors from the controllers in both APIs are `application/problem+json` (`ProblemDetail`). 401 and 403 from the
+security filter have an empty body.
 
 ### Swagger
 
@@ -63,7 +66,7 @@ Profiles included by default: `fint-client`, `fint-oauth2-idp`, `flyt-file-clien
 `flyt-security`.
 
 | Property                                                               | Description                                                                |
-|------------------------------------------------------------------------|----------------------------------------------------------------------------|
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `fint.application-id`                                                  | Kafka consumer group and application id (`fint-flyt-archive-gateway`).     |
 | `fint.org-id`, `novari.kafka.topic.org-id`                             | The namespace's organization and topic prefix, set per overlay.            |
 | `novari.flyt.archive.gateway.client.fint-archive.base-url`             | The FINT API, set per overlay (the archive simulator in fintlabs-no beta). |

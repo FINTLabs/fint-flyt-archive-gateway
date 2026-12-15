@@ -32,20 +32,12 @@ class CaseServiceTest {
     }
 
     @Test
-    fun `getByMappeId returns case from FINT`() {
+    fun `findByMappeId returns sak from FINT`() {
         val sakResource = SakResource().apply { tittel = "Tittel" }
         whenever(fintArchiveResourceClient.getResource("/arkiv/noark/sak/mappeid/2023/102", SakResource::class.java))
             .thenReturn(sakResource)
 
-        assertThat(caseService.getByMappeId("2023/102")).isSameAs(sakResource)
-    }
-
-    @Test
-    fun `getByMappeId returns null when FINT call fails`() {
-        whenever(fintArchiveResourceClient.getResource("/arkiv/noark/sak/mappeid/2023/101", SakResource::class.java))
-            .thenThrow(HttpClientErrorException(HttpStatus.NOT_FOUND))
-
-        assertThat(caseService.getByMappeId("2023/101")).isNull()
+        assertThat(caseService.findByMappeId("2023/102")).isSameAs(sakResource)
     }
 
     @Test

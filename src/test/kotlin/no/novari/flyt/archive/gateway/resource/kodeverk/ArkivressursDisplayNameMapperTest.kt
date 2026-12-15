@@ -11,7 +11,6 @@ import no.novari.flyt.cache.exceptions.NoSuchCacheEntryException
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
@@ -50,15 +49,17 @@ class ArkivressursDisplayNameMapperTest {
     }
 
     @Test
-    fun `findPersonNavn given a null name, throws IllegalStateException`() {
+    fun `findPersonNavn given a null name, returns null`() {
         val arkivressursResource = setupMocksForPersonnavn(null)
 
-        val error =
-            assertThrows<IllegalStateException> {
-                arkivressursDisplayNameMapper.findPersonNavn(arkivressursResource)
-            }
+        assertThat(arkivressursDisplayNameMapper.findPersonNavn(arkivressursResource)).isNull()
+    }
 
-        assertThat(error).hasMessage("Person resource contains no name")
+    @Test
+    fun `findPersonNavn given only blank name parts, returns null`() {
+        val arkivressursResource = setupMocksForPersonnavn(Personnavn().apply { fornavn = " " })
+
+        assertThat(arkivressursDisplayNameMapper.findPersonNavn(arkivressursResource)).isNull()
     }
 
     @Test

@@ -7,13 +7,10 @@ import java.util.function.Supplier
 object ResourceLinkUtil {
     @JvmStatic
     fun getFirstSelfLink(resource: FintLinks): String =
-        resource.selfLinks
-            .firstOrNull()
-            ?.href
-            ?: throw NoSuchLinkException.noSelfLink(resource)
+        getSelfLinks(resource).firstOrNull() ?: throw NoSuchLinkException.noSelfLink(resource)
 
     @JvmStatic
-    fun getSelfLinks(resource: FintLinks): List<String> = resource.selfLinks.map(Link::getHref)
+    fun getSelfLinks(resource: FintLinks): List<String> = hrefs(resource.selfLinks)
 
     @JvmStatic
     fun getFirstLink(
@@ -21,9 +18,13 @@ object ResourceLinkUtil {
         resource: FintLinks,
         linkedResourceName: String,
     ): String =
-        linkProducer
-            .get()
-            ?.firstOrNull()
-            ?.href
+        hrefs(linkProducer.get()).firstOrNull()
             ?: throw NoSuchLinkException.noLink(resource, linkedResourceName)
+
+    /**
+     * Every link read goes through here. The FINT model accepts what Jackson gives it: a missing relation is `null`,
+     * not an empty list, and `[null]`, `[{}]` and `[{"href":""}]` are accepted too. None of those is a usable link.
+     */
+    private fun hrefs(links: List<Link?>?): List<String> =
+        links.orEmpty().mapNotNull { link -> link?.href?.takeIf(String::isNotBlank) }
 }

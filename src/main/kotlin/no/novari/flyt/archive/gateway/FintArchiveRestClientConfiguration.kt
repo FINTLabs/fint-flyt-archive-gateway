@@ -10,6 +10,7 @@ import org.springframework.security.oauth2.client.AuthorizedClientServiceOAuth2A
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientProviderBuilder
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService
+import org.springframework.security.oauth2.client.endpoint.RestClientRefreshTokenTokenResponseClient
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository
 import org.springframework.security.oauth2.client.web.client.OAuth2ClientHttpRequestInterceptor
 import org.springframework.web.client.RestClient
@@ -30,19 +31,34 @@ class FintArchiveRestClientConfiguration {
     fun fintArchiveAuthorizedClientManager(
         clientRegistrationRepository: ClientRegistrationRepository,
         authorizedClientService: OAuth2AuthorizedClientService,
+        clientHttpRequestFactory: ClientHttpRequestFactory,
     ): OAuth2AuthorizedClientManager {
         val authorizedClientManager =
             AuthorizedClientServiceOAuth2AuthorizedClientManager(
                 clientRegistrationRepository,
                 authorizedClientService,
             )
+        // The same timeouts as the archive calls, for both the password grant and the refresh.
+        val tokenRestClient =
+            PasswordGrantAuthorizedClientProvider
+                .tokenRestClientBuilder()
+                .requestFactory(clientHttpRequestFactory)
+                .build()
         // Spring Security 7 has no password grant. Refresh as before, and a new password grant when that is not possible.
         authorizedClientManager.setAuthorizedClientProvider(
             OAuth2AuthorizedClientProviderBuilder
                 .builder()
-                .provider(PasswordGrantAuthorizedClientProvider(requireNotNull(username), requireNotNull(password)))
-                .refreshToken()
-                .build(),
+                .provider(
+                    PasswordGrantAuthorizedClientProvider(
+                        requireNotNull(username),
+                        requireNotNull(password),
+                        tokenRestClient,
+                    ),
+                ).refreshToken { refreshToken ->
+                    refreshToken.accessTokenResponseClient(
+                        RestClientRefreshTokenTokenResponseClient().apply { setRestClient(tokenRestClient) },
+                    )
+                }.build(),
         )
         return authorizedClientManager
     }

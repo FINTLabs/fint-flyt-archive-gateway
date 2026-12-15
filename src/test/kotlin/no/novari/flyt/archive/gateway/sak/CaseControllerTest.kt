@@ -34,7 +34,7 @@ class CaseControllerTest {
     @Test
     fun `getCaseTitle returns 200 with case title when case is found`() {
         whenever(sakResource.tittel).thenReturn("Test tittel")
-        whenever(caseService.getByMappeId("2023/102")).thenReturn(sakResource)
+        whenever(caseService.findByMappeId("2023/102")).thenReturn(sakResource)
 
         val response = caseController.getCaseTitle("2023", "102")
 
@@ -42,19 +42,19 @@ class CaseControllerTest {
         assertThat(response.body).isNotNull
         assertThat(response.body!!.value).isEqualTo("Test tittel")
 
-        verify(caseService).getByMappeId("2023/102")
+        verify(caseService).findByMappeId("2023/102")
         verifyNoMoreInteractions(caseService)
     }
 
     @Test
     fun `getCaseTitle returns 404 when case is not found`() {
-        whenever(caseService.getByMappeId("2023/101")).thenReturn(null)
+        whenever(caseService.findByMappeId("2023/101")).thenReturn(null)
 
         assertThatThrownBy { caseController.getCaseTitle("2023", "101") }
             .isInstanceOf(ResponseStatusException::class.java)
             .hasMessageContaining("Case with mappeId=2023/101 could not be found")
 
-        verify(caseService).getByMappeId("2023/101")
+        verify(caseService).findByMappeId("2023/101")
         verifyNoMoreInteractions(caseService)
     }
 }

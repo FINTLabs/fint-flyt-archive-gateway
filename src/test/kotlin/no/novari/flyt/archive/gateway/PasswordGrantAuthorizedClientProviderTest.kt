@@ -1,11 +1,14 @@
 package no.novari.flyt.archive.gateway
 
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
+import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
-import org.springframework.http.converter.FormHttpMessageConverter
 import org.springframework.security.authentication.TestingAuthenticationToken
 import org.springframework.security.oauth2.client.OAuth2AuthorizationContext
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient
@@ -13,27 +16,23 @@ import org.springframework.security.oauth2.client.registration.ClientRegistratio
 import org.springframework.security.oauth2.core.AuthorizationGrantType
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod
 import org.springframework.security.oauth2.core.OAuth2AccessToken
+import org.springframework.security.oauth2.core.OAuth2AuthorizationException
 import org.springframework.security.oauth2.core.OAuth2RefreshToken
-import org.springframework.security.oauth2.core.http.converter.OAuth2AccessTokenResponseHttpMessageConverter
 import org.springframework.test.web.client.ExpectedCount.never
 import org.springframework.test.web.client.MockRestServiceServer
 import org.springframework.test.web.client.match.MockRestRequestMatchers.content
 import org.springframework.test.web.client.match.MockRestRequestMatchers.header
 import org.springframework.test.web.client.match.MockRestRequestMatchers.method
 import org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo
+import org.springframework.test.web.client.response.MockRestResponseCreators.withStatus
 import org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess
-import org.springframework.web.client.RestClient
+import org.springframework.web.client.RestClientException
+import org.springframework.web.client.RestClientResponseException
 import java.time.Instant
 import java.util.Base64
 
 class PasswordGrantAuthorizedClientProviderTest {
-    private val builder =
-        RestClient
-            .builder()
-            .configureMessageConverters { converters ->
-                converters.addCustomConverter(FormHttpMessageConverter())
-                converters.addCustomConverter(OAuth2AccessTokenResponseHttpMessageConverter())
-            }
+    private val builder = PasswordGrantAuthorizedClientProvider.tokenRestClientBuilder()
     private val server = MockRestServiceServer.bindTo(builder).build()
     private val provider = PasswordGrantAuthorizedClientProvider("user", "secret password", builder.build())
 
@@ -103,6 +102,52 @@ class PasswordGrantAuthorizedClientProviderTest {
 
         server.verify()
         assertThat(client!!.accessToken.tokenValue).isEqualTo("access-1")
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [401, 404, 500])
+    fun `wraps a failed token request so it is not taken for an archive error`(status: Int) {
+        server.expect(requestTo(TOKEN_URI)).andRespond(withStatus(HttpStatus.valueOf(status)))
+
+        assertThatThrownBy { provider.authorize(context(registration())) }
+            .isInstanceOf(OAuth2AuthorizationException::class.java)
+            .hasCauseInstanceOf(RestClientResponseException::class.java)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["", "{", "[]"])
+    fun `wraps a 400 without a readable OAuth error`(body: String) {
+        server
+            .expect(requestTo(TOKEN_URI))
+            .andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_JSON).body(body))
+
+        assertThatThrownBy { provider.authorize(context(registration())) }
+            .isInstanceOf(OAuth2AuthorizationException::class.java)
+            .hasCauseInstanceOf(RestClientException::class.java)
+    }
+
+    @Test
+    fun `keeps a readable OAuth error`() {
+        server
+            .expect(requestTo(TOKEN_URI))
+            .andRespond(
+                withStatus(HttpStatus.BAD_REQUEST)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body("""{"error":"invalid_grant"}"""),
+            )
+
+        assertThatThrownBy { provider.authorize(context(registration())) }
+            .isInstanceOfSatisfying(OAuth2AuthorizationException::class.java) {
+                assertThat(it.error.errorCode).isEqualTo("invalid_grant")
+            }
+    }
+
+    @Test
+    fun `wraps an empty token response`() {
+        server.expect(requestTo(TOKEN_URI)).andRespond(withSuccess())
+
+        assertThatThrownBy { provider.authorize(context(registration())) }
+            .isInstanceOf(OAuth2AuthorizationException::class.java)
     }
 
     @Test

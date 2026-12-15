@@ -1,6 +1,7 @@
 package no.novari.flyt.archive.gateway.sak
 
 import no.novari.fint.model.resource.arkiv.noark.SakResource
+import no.novari.flyt.archive.gateway.GlobalExceptionHandler
 import no.novari.flyt.archive.gateway.resource.sak.CaseService
 import no.novari.flyt.archive.gateway.resource.sak.InternalClientCaseController
 import no.novari.flyt.archive.gateway.resource.sak.InvalidArchiveInstanceIdException
@@ -25,7 +26,11 @@ class InternalClientCaseControllerTest {
 
     @BeforeEach
     fun setUp() {
-        mockMvc = MockMvcBuilders.standaloneSetup(InternalClientCaseController(caseService)).build()
+        mockMvc =
+            MockMvcBuilders
+                .standaloneSetup(InternalClientCaseController(caseService))
+                .setControllerAdvice(GlobalExceptionHandler())
+                .build()
     }
 
     @Test

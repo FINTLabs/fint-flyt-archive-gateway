@@ -34,16 +34,19 @@ class ArkivressursDisplayNameMapper(
         }
     }
 
-    private fun getPersonNavn(arkivressursResource: ArkivressursResource): String {
+    private fun getPersonNavn(arkivressursResource: ArkivressursResource): String? {
         val personalressursResourceHref = getPersonalressursResourceHref(arkivressursResource)
         val personalressursResource = personalressursResourceCache.get(personalressursResourceHref)
 
         val personResourceHref = getPersonResourceHref(personalressursResource)
         val personResource = personResourceCache.get(personResourceHref)
 
-        val personnavn = personResource.navn ?: throw IllegalStateException("Person resource contains no name")
+        // A person without a name gets no name, as one without a personalressurs, instead of failing the whole list.
+        val personnavn = personResource.navn ?: return null
         return listOfNotNull(personnavn.fornavn, personnavn.mellomnavn, personnavn.etternavn)
+            .filter(String::isNotBlank)
             .joinToString(" ")
+            .ifEmpty { null }
     }
 
     private fun getPersonalressursBrukernavn(arkivressursResource: ArkivressursResource): String {

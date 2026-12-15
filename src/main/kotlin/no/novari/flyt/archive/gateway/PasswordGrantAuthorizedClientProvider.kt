@@ -1,6 +1,10 @@
 package no.novari.flyt.archive.gateway
 
+import org.springframework.http.HttpRequest
+import org.springframework.http.HttpStatusCode
+import org.springframework.http.client.ClientHttpResponse
 import org.springframework.http.converter.FormHttpMessageConverter
+import org.springframework.http.converter.HttpMessageNotReadableException
 import org.springframework.security.oauth2.client.OAuth2AuthorizationContext
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientProvider
@@ -10,11 +14,15 @@ import org.springframework.security.oauth2.client.endpoint.DefaultOAuth2TokenReq
 import org.springframework.security.oauth2.client.http.OAuth2ErrorResponseErrorHandler
 import org.springframework.security.oauth2.client.registration.ClientRegistration
 import org.springframework.security.oauth2.core.AuthorizationGrantType
+import org.springframework.security.oauth2.core.OAuth2AuthorizationException
+import org.springframework.security.oauth2.core.OAuth2Error
 import org.springframework.security.oauth2.core.OAuth2Token
 import org.springframework.security.oauth2.core.endpoint.OAuth2AccessTokenResponse
 import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames
 import org.springframework.security.oauth2.core.http.converter.OAuth2AccessTokenResponseHttpMessageConverter
+import org.springframework.util.MultiValueMap
 import org.springframework.web.client.RestClient
+import org.springframework.web.client.RestClientException
 import org.springframework.web.client.body
 import java.time.Clock
 import java.time.Duration
@@ -34,7 +42,7 @@ import java.time.Duration
 class PasswordGrantAuthorizedClientProvider(
     private val username: String,
     private val password: String,
-    private val restClient: RestClient = defaultTokenRestClient(),
+    private val restClient: RestClient,
     private val clock: Clock = Clock.systemUTC(),
     private val clockSkew: Duration = Duration.ofSeconds(60),
 ) : OAuth2AuthorizedClientProvider {
@@ -63,23 +71,42 @@ class PasswordGrantAuthorizedClientProvider(
                     )
                 }
             }
-        val response =
-            restClient
-                .post()
-                .uri(registration.providerDetails.tokenUri)
-                .headers {
-                    it.addAll(
-                        requireNotNull(
-                            DefaultOAuth2TokenRequestHeadersConverter<PasswordGrantRequest>().convert(request),
-                        ),
-                    )
-                }.body(parameters)
-                .retrieve()
-                .body<OAuth2AccessTokenResponse>()
-                ?: error("Empty token response from ${registration.providerDetails.tokenUri}")
+        val response = requestToken(registration, request, parameters)
 
         return OAuth2AuthorizedClient(registration, context.principal.name, response.accessToken, response.refreshToken)
     }
+
+    // Like Spring's own token response clients: every failure, including 4xx other than an OAuth 2.0 error and an
+    // empty response, is an OAuth2AuthorizationException, so it is never taken for an error from the resource server.
+    private fun requestToken(
+        registration: ClientRegistration,
+        request: PasswordGrantRequest,
+        parameters: MultiValueMap<String, String>,
+    ): OAuth2AccessTokenResponse {
+        val response =
+            try {
+                restClient
+                    .post()
+                    .uri(registration.providerDetails.tokenUri)
+                    .headers {
+                        it.addAll(
+                            requireNotNull(
+                                DefaultOAuth2TokenRequestHeadersConverter<PasswordGrantRequest>().convert(request),
+                            ),
+                        )
+                    }.body(parameters)
+                    .retrieve()
+                    .body<OAuth2AccessTokenResponse>()
+            } catch (error: RestClientException) {
+                throw OAuth2AuthorizationException(
+                    invalidTokenResponse("Could not get a token: ${error.message}"),
+                    error,
+                )
+            }
+        return response ?: throw OAuth2AuthorizationException(invalidTokenResponse("Empty token response"))
+    }
+
+    private fun invalidTokenResponse(description: String) = OAuth2Error(INVALID_TOKEN_RESPONSE, description, null)
 
     private fun hasExpired(token: OAuth2Token): Boolean {
         val expiresAt = token.expiresAt ?: return false
@@ -92,15 +119,35 @@ class PasswordGrantAuthorizedClientProvider(
 
     companion object {
         val PASSWORD = AuthorizationGrantType("password")
+        private const val INVALID_TOKEN_RESPONSE = "invalid_token_response"
 
-        // The converters and error handler of Spring's own token response clients.
-        fun defaultTokenRestClient(): RestClient =
+        /**
+         * The converters and error handler of Spring's own token response clients, for this provider and for
+         * Spring's refresh token client.
+         */
+        fun tokenRestClientBuilder(): RestClient.Builder =
             RestClient
                 .builder()
                 .configureMessageConverters { converters ->
                     converters.addCustomConverter(FormHttpMessageConverter())
                     converters.addCustomConverter(OAuth2AccessTokenResponseHttpMessageConverter())
-                }.defaultStatusHandler(OAuth2ErrorResponseErrorHandler())
-                .build()
+                }.defaultStatusHandler(HttpStatusCode::isError, ::handleTokenError)
+
+        /**
+         * Spring's OAuth 2.0 error handler, except that an error response without a readable OAuth 2.0 error, such as
+         * a 400 with an empty body, gives `RestClientException`. Spring's handler throws
+         * `HttpMessageNotReadableException` there, which the token clients do not turn into an
+         * `OAuth2AuthorizationException`, and which MVC would answer as an unreadable incoming request (400).
+         */
+        private fun handleTokenError(
+            request: HttpRequest,
+            response: ClientHttpResponse,
+        ) {
+            try {
+                OAuth2ErrorResponseErrorHandler().handleError(request.uri, request.method, response)
+            } catch (error: HttpMessageNotReadableException) {
+                throw RestClientException("Unreadable token error response, status=${response.statusCode}", error)
+            }
+        }
     }
 }
