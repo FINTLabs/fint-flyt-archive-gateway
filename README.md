@@ -1,6 +1,6 @@
 # FINT Flyt Archive Gateway
 
-Dispatches mapped instances to the FINT archive, and serves archive kodeverk, templates and sak lookups to the
+Dispatches mapped instances to the FINT archive, and serves archive kodeverk and sak lookups to the
 frontend and other FLYT services. C4 diagrams are in [docs/architecture.md](docs/architecture.md).
 
 - **Dispatch:** a Kafka listener reads `instance-mapped` one record at a time. `DispatchService` creates or finds the
@@ -20,7 +20,8 @@ Base path: `/api/intern/arkiv`, for FLYT users.
 | `GET`  | `/kodeverk/{type}`                                  | Returns cached kodeverk entries (administrativEnhet, arkivdel, dokumentstatus, journalposttype, etc.). | `200 OK` array of `ResourceReference { "id": "<selfLink>", "displayName": "[code] Name #systemId" }`; arkivressurs also exposes `functionalId`, `name`, and `technicalId`, using empty strings for missing values. |
 | `GET`  | `/kodeverk/klassifikasjonssystem`                   | Lists all klassifikasjonssystemer with their IDs and titles.                                           | `200 OK` array.                                                                                                                                                                                                    |
 | `GET`  | `/kodeverk/klasse?klassifikasjonssystemLink=<link>` | Lists classes that belong to a klassifikasjonssystem link.                                             | `200 OK` array; `404` if the system is missing.                                                                                                                                                                    |
-| `GET`  | `/template`                                         | The mapping template the frontend builds the archive configuration from.                               | `200 OK`                                                                                                                                                                                                           |
+
+The archive mapping template is served by `intgr-conf-service` at `GET /api/intern/konfigurasjoner/arkiv/template`.
 
 ### Internal client API
 

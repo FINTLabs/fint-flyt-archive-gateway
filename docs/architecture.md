@@ -210,5 +210,3 @@ C4Component
 - `CaseController` returns the title of a sak to the frontend. `InternalClientCaseController`
   returns the whole sak to the gateways, or a sak with only the journalposter in an
   `archiveInstanceId` such as `2024/123-[1,2]`. See [Internal client API](../README.md#internal-client-api).
-- `ArchiveTemplateController` returns the mapping template the frontend builds archive
-  configurations from. It is static and does not call FINT.
