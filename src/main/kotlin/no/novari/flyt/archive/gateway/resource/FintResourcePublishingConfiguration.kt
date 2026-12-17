@@ -1,6 +1,7 @@
 package no.novari.flyt.archive.gateway.resource
 
 import io.github.oshai.kotlinlogging.KotlinLogging
+import no.novari.flyt.archive.gateway.links.NoSuchLinkException
 import no.novari.flyt.archive.gateway.resource.configuration.ResourcePipeline
 import no.novari.flyt.archive.gateway.resource.configuration.ResourcePublishingConfigurationProperties
 import no.novari.flyt.archive.gateway.resource.web.FintArchiveResourceClient
@@ -124,17 +125,25 @@ class FintResourcePublishingConfiguration(
                 return
             }
 
-            updatedResources.forEach { resource -> handleResource(resource, resourcePipeline) }
+            // The timestamp has already moved on, so one resource without a key must not stop the rest.
+            val handled = updatedResources.count { resource -> handleResource(resource, resourcePipeline) }
+            val skipped = updatedResources.size - handled
+            if (skipped > 0) {
+                log.atWarn {
+                    message = "Skipped {} entities without self link from {}"
+                    arguments = arrayOf(skipped, resourceUrl)
+                }
+            }
             resourcePipeline.cacheProperties?.let { cacheProperties ->
                 log.atInfo {
                     message = "{} entities cached in {}"
-                    arguments = arrayOf(updatedResources.size, cacheProperties.cache.alias)
+                    arguments = arrayOf(handled, cacheProperties.cache.alias)
                 }
             }
             resourcePipeline.kafkaProperties?.let { kafkaProperties ->
                 log.atInfo {
                     message = "{} entities sent to {}"
-                    arguments = arrayOf(updatedResources.size, kafkaProperties.topic.name)
+                    arguments = arrayOf(handled, kafkaProperties.topic.name)
                 }
             }
         } catch (error: Exception) {
@@ -145,17 +154,29 @@ class FintResourcePublishingConfiguration(
         }
     }
 
+    /** Returns false, and writes nothing, when the resource has no key: no cache key or no Kafka key. */
     private fun handleResource(
         resource: Any,
         resourcePipeline: ResourcePipeline<Any>,
-    ) {
-        resourcePipeline.cacheProperties?.let { cacheProperties ->
-            cacheProperties.cache.put(cacheProperties.createKeys.apply(resource), resource)
+    ): Boolean {
+        val cacheKeys = resourcePipeline.cacheProperties?.createKeys?.apply(resource)
+        val kafkaKey =
+            try {
+                resourcePipeline.kafkaProperties?.createKafkaKey?.apply(resource)
+            } catch (_: NoSuchLinkException) {
+                return false
+            }
+        if (cacheKeys?.isEmpty() == true) {
+            return false
         }
 
-        resourcePipeline.kafkaProperties?.let { kafkaProperties ->
-            kafkaTemplate.send(kafkaProperties.topic, kafkaProperties.createKafkaKey.apply(resource), resource)
+        resourcePipeline.cacheProperties?.let { cacheProperties ->
+            cacheProperties.cache.put(requireNotNull(cacheKeys), resource)
         }
+        resourcePipeline.kafkaProperties?.let { kafkaProperties ->
+            kafkaTemplate.send(kafkaProperties.topic, requireNotNull(kafkaKey), resource)
+        }
+        return true
     }
 
     private fun getUpdatedResources(

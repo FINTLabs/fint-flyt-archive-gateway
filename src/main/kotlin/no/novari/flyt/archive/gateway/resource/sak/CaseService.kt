@@ -1,6 +1,5 @@
 package no.novari.flyt.archive.gateway.resource.sak
 
-import io.github.oshai.kotlinlogging.KotlinLogging
 import no.novari.fint.model.resource.arkiv.noark.JournalpostResource
 import no.novari.fint.model.resource.arkiv.noark.SakResource
 import no.novari.flyt.archive.gateway.resource.web.FintArchiveResourceClient
@@ -12,18 +11,6 @@ import org.springframework.web.client.HttpClientErrorException
 class CaseService(
     private val fintArchiveResourceClient: FintArchiveResourceClient,
 ) {
-    fun getByMappeId(mappeId: String): SakResource? =
-        try {
-            findByMappeId(mappeId)
-        } catch (error: RuntimeException) {
-            log.atError {
-                message = "Could not find case with id={}"
-                arguments = arrayOf(mappeId)
-                cause = error
-            }
-            null
-        }
-
     /**
      * Returns null when FINT has no sak with the given mappeId. Other errors are thrown.
      */
@@ -42,9 +29,10 @@ class CaseService(
     fun findByArchiveInstanceIdWithFilteredJournalposts(archiveInstanceId: String): SakResource? {
         val caseAndJournalpostIds = extractCaseAndJournalpostIds(archiveInstanceId)
         val sakResource = findByMappeId(caseAndJournalpostIds.caseId) ?: return null
-        val journalposts: List<JournalpostResource> = sakResource.journalpost?.toList() ?: emptyList()
+        // An explicit type, because the FINT model annotates the elements with javax.validation.Valid.
+        val journalposts: List<JournalpostResource?> = sakResource.journalpost.orEmpty()
         sakResource.journalpost =
-            journalposts.filter { journalpostResource ->
+            journalposts.filterNotNull().filter { journalpostResource ->
                 caseAndJournalpostIds.journalpostIds.contains(journalpostResource.journalPostnummer)
             }
         return sakResource
@@ -74,7 +62,6 @@ class CaseService(
     )
 
     companion object {
-        private val log = KotlinLogging.logger {}
         private val ARCHIVE_INSTANCE_ID_PATTERN = Regex("""([^-\[\]]+)(?:-\[(\d+(?:,\d+)*)])?""")
     }
 }

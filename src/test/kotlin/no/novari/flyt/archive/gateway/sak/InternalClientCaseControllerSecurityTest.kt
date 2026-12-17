@@ -1,9 +1,9 @@
 package no.novari.flyt.archive.gateway.sak
 
 import no.novari.fint.model.resource.arkiv.noark.SakResource
+import no.novari.flyt.archive.gateway.GlobalExceptionHandler
 import no.novari.flyt.archive.gateway.resource.sak.CaseService
 import no.novari.flyt.archive.gateway.resource.sak.InternalClientCaseController
-import no.novari.flyt.archive.gateway.resource.sak.InternalClientCaseExceptionHandler
 import no.novari.flyt.archive.gateway.resource.sak.InvalidArchiveInstanceIdException
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
@@ -24,6 +24,7 @@ import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.test.context.TestPropertySource
 import org.springframework.test.context.bean.override.mockito.MockitoBean
+import org.springframework.web.client.HttpServerErrorException
 import org.springframework.web.client.RestClient
 import java.time.Instant
 
@@ -47,7 +48,7 @@ class InternalClientCaseControllerSecurityTest {
     @EnableAutoConfiguration
     @Import(
         InternalClientCaseController::class,
-        InternalClientCaseExceptionHandler::class,
+        GlobalExceptionHandler::class,
     )
     class TestApplication
 
@@ -114,9 +115,17 @@ class InternalClientCaseControllerSecurityTest {
     }
 
     @Test
-    fun `returns 500 when FINT fails`() {
+    fun `returns 502 when FINT fails`() {
         givenTokenForClient(INTERNAL_CLIENT_ID)
-        whenever(caseService.findByMappeId(any())).thenThrow(IllegalStateException("FINT failed"))
+        whenever(caseService.findByMappeId(any())).thenThrow(HttpServerErrorException(HttpStatus.BAD_GATEWAY))
+
+        assertThat(get(SAK_PATH)).isEqualTo(HttpStatus.BAD_GATEWAY)
+    }
+
+    @Test
+    fun `returns 500 on an unexpected error`() {
+        givenTokenForClient(INTERNAL_CLIENT_ID)
+        whenever(caseService.findByMappeId(any())).thenThrow(IllegalStateException("unexpected"))
 
         assertThat(get(SAK_PATH)).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR)
     }

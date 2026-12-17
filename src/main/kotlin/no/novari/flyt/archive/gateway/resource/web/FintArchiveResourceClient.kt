@@ -14,6 +14,7 @@ import org.springframework.http.MediaType
 import org.springframework.stereotype.Component
 import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.RestClient
+import org.springframework.web.client.RestClientException
 import org.springframework.web.client.RestClientResponseException
 import org.springframework.web.client.body
 import tools.jackson.databind.json.JsonMapper
@@ -73,6 +74,8 @@ class FintArchiveResourceClient(
             collection
                 ?.let(AbstractCollectionResources<Any>::getContent)
                 .orEmpty()
+                // A null entry would stop the whole batch in the pull.
+                .filterNotNull()
                 .map { resource -> jsonMapper.convertValue(resource, resourceClass) }
         } catch (error: Exception) {
             if (error is RestClientResponseException) {
@@ -134,13 +137,12 @@ class FintArchiveResourceClient(
         endpoint: String,
         clazz: Class<T>,
     ): T =
-        requireNotNull(
-            fintRestClient
-                .get()
-                .uri(endpoint)
-                .retrieve()
-                .body(clazz),
-        ) { "Empty response body from $endpoint" }
+        fintRestClient
+            .get()
+            .uri(endpoint)
+            .retrieve()
+            .body(clazz)
+            ?: throw RestClientException("Empty response body from $endpoint")
 
     fun getCase(uri: URI): SakResource = getResource(uri.path, SakResource::class.java)
 

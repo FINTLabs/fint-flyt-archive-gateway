@@ -3,24 +3,32 @@ package no.novari.flyt.archive.gateway.resource.kodeverk
 import no.novari.fint.model.felles.kompleksedatatyper.Identifikator
 import no.novari.fint.model.resource.Link
 import no.novari.fint.model.resource.arkiv.noark.ArkivressursResource
+import no.novari.fint.model.resource.arkiv.noark.KlasseResource
+import no.novari.fint.model.resource.arkiv.noark.KlassifikasjonssystemResource
 import no.novari.flyt.cache.FlytCache
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
+import org.springframework.http.HttpStatus
+import org.springframework.web.server.ResponseStatusException
+import tools.jackson.databind.json.JsonMapper
 
 @ExtendWith(MockitoExtension::class)
 class CodelistControllerTest {
     private lateinit var arkivressursResourceCache: FlytCache<String, ArkivressursResource>
+    private lateinit var klassifikasjonssystemResourceCache: FlytCache<String, KlassifikasjonssystemResource>
     private lateinit var arkivressursDisplayNameMapper: ArkivressursDisplayNameMapper
     private lateinit var codelistController: CodelistController
 
     @BeforeEach
     fun setUp() {
         arkivressursResourceCache = mock()
+        klassifikasjonssystemResourceCache = mock()
         arkivressursDisplayNameMapper = mock()
         codelistController =
             CodelistController(
@@ -30,7 +38,7 @@ class CodelistControllerTest {
                 mock(),
                 mock(),
                 mock(),
-                mock(),
+                klassifikasjonssystemResourceCache,
                 mock(),
                 mock(),
                 mock(),
@@ -98,6 +106,94 @@ class CodelistControllerTest {
                     technicalId = "18699",
                 ),
             )
+    }
+
+    // Real FINT model objects: without a self relation, getSelfLinks() returns null.
+    @Test
+    fun `getArkivressurs skips arkivressurs without self link`() {
+        whenever(arkivressursResourceCache.distinctValues()).thenReturn(
+            listOf(
+                """{"_links":{"self":[{"href":"https://example.com/arkivressurs/1"}]}}""",
+                """{}""",
+                """{"_links":{"self":[null]}}""",
+                """{"_links":{"self":[{}]}}""",
+                """{"_links":{"self":[{"href":""}]}}""",
+                """{"_links":{"self":[null,{"href":"https://example.com/arkivressurs/2"}]}}""",
+            ).map { JsonMapper().readValue(it, ArkivressursResource::class.java) },
+        )
+
+        val response = codelistController.getArkivressurs()
+
+        assertThat(response.body!!.map(ResourceReference::id))
+            .containsExactly("https://example.com/arkivressurs/1", "https://example.com/arkivressurs/2")
+    }
+
+    @Test
+    fun `getKlassifikasjonssystem skips klassifikasjonssystem without self link`() {
+        whenever(klassifikasjonssystemResourceCache.distinctValues()).thenReturn(
+            listOf(
+                KlassifikasjonssystemResource(),
+                KlassifikasjonssystemResource().apply { addSelf(Link.with("https://example.com/system/1")) },
+            ),
+        )
+
+        val response = codelistController.getKlassifikasjonssystem()
+
+        assertThat(response.body!!.map(ResourceReference::id)).containsExactly("https://example.com/system/1")
+    }
+
+    @Test
+    fun `getKlasse returns 404 when klassifikasjonssystem is unknown`() {
+        whenever(klassifikasjonssystemResourceCache.getOrNull("unknown")).thenReturn(null)
+
+        assertThatThrownBy { codelistController.getKlasse("unknown") }
+            .isInstanceOfSatisfying(ResponseStatusException::class.java) { exception ->
+                assertThat(exception.statusCode).isEqualTo(HttpStatus.NOT_FOUND)
+                assertThat(exception.reason).isEqualTo("Klassifikasjonssystem not found")
+            }
+    }
+
+    @Test
+    fun `getKlasse returns an empty list when klassifikasjonssystem has no klasser`() {
+        whenever(klassifikasjonssystemResourceCache.getOrNull("known")).thenReturn(KlassifikasjonssystemResource())
+
+        val response = codelistController.getKlasse("known")
+
+        assertThat(response.statusCode).isEqualTo(HttpStatus.OK)
+        assertThat(response.body).isEmpty()
+    }
+
+    @Test
+    fun `getKlasse skips klasser without klasseId`() {
+        val klassifikasjonssystem =
+            JsonMapper().readValue(
+                """{"klasse":[null,{},{"klasseId":null},{"klasseId":" "},{"klasseId":"123","tittel":"Klasse"}]}""",
+                KlassifikasjonssystemResource::class.java,
+            )
+        whenever(klassifikasjonssystemResourceCache.getOrNull("known")).thenReturn(klassifikasjonssystem)
+
+        val response = codelistController.getKlasse("known")
+
+        assertThat(response.body).containsExactly(ResourceReference("123", "[123] Klasse"))
+    }
+
+    @Test
+    fun `getKlasse returns klasser in klassifikasjonssystem`() {
+        val klassifikasjonssystem =
+            KlassifikasjonssystemResource().apply {
+                klasse =
+                    listOf(
+                        KlasseResource().apply {
+                            klasseId = "123"
+                            tittel = "Klasse"
+                        },
+                    )
+            }
+        whenever(klassifikasjonssystemResourceCache.getOrNull("known")).thenReturn(klassifikasjonssystem)
+
+        val response = codelistController.getKlasse("known")
+
+        assertThat(response.body).containsExactly(ResourceReference("123", "[123] Klasse"))
     }
 
     private fun arkivressurs(

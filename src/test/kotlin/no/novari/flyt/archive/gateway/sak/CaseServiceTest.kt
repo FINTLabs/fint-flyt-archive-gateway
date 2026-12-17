@@ -18,6 +18,7 @@ import org.mockito.kotlin.whenever
 import org.springframework.http.HttpStatus
 import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.HttpServerErrorException
+import tools.jackson.databind.json.JsonMapper
 
 @ExtendWith(MockitoExtension::class)
 class CaseServiceTest {
@@ -32,20 +33,12 @@ class CaseServiceTest {
     }
 
     @Test
-    fun `getByMappeId returns case from FINT`() {
+    fun `findByMappeId returns sak from FINT`() {
         val sakResource = SakResource().apply { tittel = "Tittel" }
         whenever(fintArchiveResourceClient.getResource("/arkiv/noark/sak/mappeid/2023/102", SakResource::class.java))
             .thenReturn(sakResource)
 
-        assertThat(caseService.getByMappeId("2023/102")).isSameAs(sakResource)
-    }
-
-    @Test
-    fun `getByMappeId returns null when FINT call fails`() {
-        whenever(fintArchiveResourceClient.getResource("/arkiv/noark/sak/mappeid/2023/101", SakResource::class.java))
-            .thenThrow(HttpClientErrorException(HttpStatus.NOT_FOUND))
-
-        assertThat(caseService.getByMappeId("2023/101")).isNull()
+        assertThat(caseService.findByMappeId("2023/102")).isSameAs(sakResource)
     }
 
     @Test
@@ -60,6 +53,21 @@ class CaseServiceTest {
         val result = caseService.findByArchiveInstanceIdWithFilteredJournalposts("2023/102-[1,3]")
 
         assertThat(result!!.journalpost.map(JournalpostResource::getJournalPostnummer)).containsExactly(1L, 3L)
+    }
+
+    @Test
+    fun `findByArchiveInstanceIdWithFilteredJournalposts skips null journalposts`() {
+        val sakResource =
+            JsonMapper().readValue(
+                """{"journalpost":[null,{"journalPostnummer":1},null,{"journalPostnummer":2}]}""",
+                SakResource::class.java,
+            )
+        whenever(fintArchiveResourceClient.getResource("/arkiv/noark/sak/mappeid/2023/102", SakResource::class.java))
+            .thenReturn(sakResource)
+
+        val result = caseService.findByArchiveInstanceIdWithFilteredJournalposts("2023/102-[1,2]")
+
+        assertThat(result!!.journalpost.map(JournalpostResource::getJournalPostnummer)).containsExactly(1L, 2L)
     }
 
     @Test

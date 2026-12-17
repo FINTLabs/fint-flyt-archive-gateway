@@ -1,7 +1,10 @@
 package no.novari.flyt.archive.gateway.resource.kodeverk
 
+import io.github.oshai.kotlinlogging.KotlinLogging
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.Parameter
+import io.swagger.v3.oas.annotations.media.Content
+import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.tags.Tag
@@ -30,11 +33,15 @@ import no.novari.fint.model.resource.arkiv.noark.KlassifikasjonssystemResource
 import no.novari.flyt.archive.gateway.links.ResourceLinkUtil
 import no.novari.flyt.cache.FlytCache
 import no.novari.flyt.security.UrlPaths.INTERNAL_API
+import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
+import org.springframework.http.ProblemDetail
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.server.ResponseStatusException
 
 @RestController
 @RequestMapping("$INTERNAL_API/arkiv/kodeverk")
@@ -66,12 +73,13 @@ class CodelistController(
         ResponseEntity.ok(
             administrativEnhetResourceCache
                 .distinctValues()
-                .map { administrativEnhetResource ->
-                    mapToResourceReference(
-                        administrativEnhetResource,
+                .mapWithSelfLink { administrativEnhetResource, selfLink ->
+                    ResourceReference(
+                        selfLink,
                         ResourceReferenceDisplayNameBuilder()
                             .technicalId(administrativEnhetResource.systemId)
-                            .name(administrativEnhetResource.navn),
+                            .name(administrativEnhetResource.navn)
+                            .build(),
                     )
                 },
         )
@@ -82,12 +90,13 @@ class CodelistController(
         ResponseEntity.ok(
             klassifikasjonssystemResourceCache
                 .distinctValues()
-                .map { klassifikasjonssystemResource ->
-                    mapToResourceReference(
-                        klassifikasjonssystemResource,
+                .mapWithSelfLink { klassifikasjonssystemResource, selfLink ->
+                    ResourceReference(
+                        selfLink,
                         ResourceReferenceDisplayNameBuilder()
                             .technicalId(klassifikasjonssystemResource.systemId)
-                            .name(klassifikasjonssystemResource.tittel),
+                            .name(klassifikasjonssystemResource.tittel)
+                            .build(),
                     )
                 },
         )
@@ -99,10 +108,16 @@ class CodelistController(
     )
     @ApiResponses(
         value = [
-            ApiResponse(responseCode = "200", description = "Klasser funnet."),
+            ApiResponse(responseCode = "200", description = "Klassene i klassifikasjonssystemet, eventuelt ingen."),
             ApiResponse(
                 responseCode = "404",
-                description = "Fant ikke klassifikasjonssystemet eller tilhørende klasser.",
+                description = "Fant ikke klassifikasjonssystemet.",
+                content = [
+                    Content(
+                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                        schema = Schema(implementation = ProblemDetail::class),
+                    ),
+                ],
             ),
         ],
     )
@@ -110,27 +125,24 @@ class CodelistController(
         @Parameter(description = "Self-link for klassifikasjonssystemet.", required = true)
         @RequestParam klassifikasjonssystemLink: String,
     ): ResponseEntity<Collection<ResourceReference>> {
-        val klasseResources: List<KlasseResource> =
-            klassifikasjonssystemResourceCache
-                .getOrNull(klassifikasjonssystemLink)
-                ?.klasse
-                ?.toList()
-                ?: emptyList()
+        val klassifikasjonssystem =
+            klassifikasjonssystemResourceCache.getOrNull(klassifikasjonssystemLink)
+                ?: throw ResponseStatusException(HttpStatus.NOT_FOUND, "Klassifikasjonssystem not found")
+        // An explicit type, because the FINT model annotates the elements with javax.validation.Valid.
+        val klasser: List<KlasseResource?> = klassifikasjonssystem.klasse.orEmpty()
+        // A klasse without klasseId cannot be referenced. Skip it instead of failing the whole list.
         val resourceReferences =
-            klasseResources.map { klasse ->
-                mapToResourceReference(
+            klasser.filterNotNull().filterNot { it.klasseId.isNullOrBlank() }.map { klasse ->
+                ResourceReference(
                     klasse.klasseId,
                     ResourceReferenceDisplayNameBuilder()
                         .functionalId(klasse.klasseId)
-                        .name(klasse.tittel),
+                        .name(klasse.tittel)
+                        .build(),
                 )
             }
 
-        return if (resourceReferences.isNotEmpty()) {
-            ResponseEntity.ok(resourceReferences)
-        } else {
-            ResponseEntity.notFound().build()
-        }
+        return ResponseEntity.ok(resourceReferences)
     }
 
     @GetMapping("arkivdel")
@@ -139,12 +151,13 @@ class CodelistController(
         ResponseEntity.ok(
             arkivdelResourceCache
                 .distinctValues()
-                .map { arkivdelResource ->
-                    mapToResourceReference(
-                        arkivdelResource,
+                .mapWithSelfLink { arkivdelResource, selfLink ->
+                    ResourceReference(
+                        selfLink,
                         ResourceReferenceDisplayNameBuilder()
                             .technicalId(arkivdelResource.systemId)
-                            .name(arkivdelResource.tittel),
+                            .name(arkivdelResource.tittel)
+                            .build(),
                     )
                 },
         )
@@ -155,7 +168,7 @@ class CodelistController(
         ResponseEntity.ok(
             arkivressursResourceCache
                 .distinctValues()
-                .map { arkivressurs ->
+                .mapWithSelfLink { arkivressurs, selfLink ->
                     val functionalId =
                         arkivressursDisplayNameMapper
                             .findPersonalressursBrukernavn(arkivressurs)
@@ -170,7 +183,7 @@ class CodelistController(
                             .name(name)
 
                     ResourceReference(
-                        id = ResourceLinkUtil.getFirstSelfLink(arkivressurs),
+                        id = selfLink,
                         displayName = displayNameBuilder.build(),
                         functionalId = functionalId.orEmpty(),
                         name = name.orEmpty(),
@@ -253,32 +266,40 @@ class CodelistController(
     ): ResponseEntity<Collection<ResourceReference>>
         where R : Begrep,
               R : FintLinks =
-        ResponseEntity.ok(resourceCache.distinctValues().map(this::mapToResourceReference))
-
-    private fun <R> mapToResourceReference(
-        resource: R,
-    ): ResourceReference
-        where R : Begrep,
-              R : FintLinks =
-        ResourceReference(
-            ResourceLinkUtil.getFirstSelfLink(resource),
-            ResourceReferenceDisplayNameBuilder()
-                .functionalId(resource.kode)
-                .technicalId(resource.systemId)
-                .name(resource.navn)
-                .build(),
+        ResponseEntity.ok(
+            resourceCache.distinctValues().mapWithSelfLink { resource, selfLink ->
+                ResourceReference(
+                    selfLink,
+                    ResourceReferenceDisplayNameBuilder()
+                        .functionalId(resource.kode)
+                        .technicalId(resource.systemId)
+                        .name(resource.navn)
+                        .build(),
+                )
+            },
         )
 
-    private fun mapToResourceReference(
-        resource: FintLinks,
-        resourceReferenceDisplayNameBuilder: ResourceReferenceDisplayNameBuilder,
-    ): ResourceReference =
-        ResourceReference(ResourceLinkUtil.getFirstSelfLink(resource), resourceReferenceDisplayNameBuilder.build())
-
-    private fun mapToResourceReference(
-        id: String,
-        resourceReferenceDisplayNameBuilder: ResourceReferenceDisplayNameBuilder,
-    ): ResourceReference = ResourceReference(id, resourceReferenceDisplayNameBuilder.build())
+    // A resource without a self link cannot be referenced. Skip it instead of failing the whole list.
+    private fun <R : FintLinks> Collection<R>.mapWithSelfLink(
+        transform: (R, String) -> ResourceReference,
+    ): List<ResourceReference> {
+        val skipped = mutableListOf<R>()
+        val references =
+            mapNotNull { resource ->
+                ResourceLinkUtil
+                    .getSelfLinks(resource)
+                    .firstOrNull()
+                    ?.let { selfLink -> transform(resource, selfLink) }
+                    ?: run {
+                        skipped.add(resource)
+                        null
+                    }
+            }
+        if (skipped.isNotEmpty()) {
+            log.warn { "Skipped ${skipped.size} ${skipped.first()::class.simpleName} without self link" }
+        }
+        return references
+    }
 
     private class ResourceReferenceDisplayNameBuilder {
         private var functionalId: String? = null
@@ -299,5 +320,9 @@ class CodelistController(
                 name?.let(::add)
                 technicalId?.let { add("#$it") }
             }.joinToString(" ")
+    }
+
+    companion object {
+        private val log = KotlinLogging.logger {}
     }
 }
