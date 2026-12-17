@@ -7,6 +7,7 @@ import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.responses.ApiResponses
 import io.swagger.v3.oas.annotations.tags.Tag
+import no.novari.fint.model.resource.arkiv.noark.SakResource
 import no.novari.flyt.security.UrlPaths.INTERNAL_API
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
@@ -70,15 +71,73 @@ class CaseController(
         @Parameter(description = "Saksnummer i arkivet.", example = "123")
         @PathVariable caseNumber: String,
     ): ResponseEntity<CaseTitle> {
-        val mappeId = "$caseYear/$caseNumber"
-        val sak =
-            caseService.findByMappeId(mappeId)
-                ?: throw ResponseStatusException(HttpStatus.NOT_FOUND, "Case with mappeId=$mappeId could not be found")
+        val sak = findCase(caseYear, caseNumber)
         // 404 means no such case. A case without a title is an incomplete answer from FINT, not a missing case.
         val title =
             sak.tittel?.takeIf(String::isNotBlank)
                 ?: throw ResponseStatusException(HttpStatus.BAD_GATEWAY, "FINT returned a case without tittel")
 
         return ResponseEntity.ok(CaseTitle(title))
+    }
+
+    @GetMapping("{caseYear}/{caseNumber}/finnes")
+    @Operation(
+        summary = "Sjekk om sak finnes",
+        description =
+            "Sjekker om det finnes en sak med mappeId på formatet saksår/saksnummer. Svaret har ingen body, " +
+                "så ingen saksdata som tittel kommer ut.",
+    )
+    @ApiResponses(
+        value = [
+            ApiResponse(responseCode = "204", description = "Saken finnes."),
+            ApiResponse(
+                responseCode = "404",
+                description = "Fant ingen sak med oppgitt mappeId.",
+                content = [
+                    Content(
+                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                        schema = Schema(implementation = ProblemDetail::class),
+                    ),
+                ],
+            ),
+            ApiResponse(
+                responseCode = "502",
+                description = "FINT svarte med feil eller kunne ikke nås.",
+                content = [
+                    Content(
+                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                        schema = Schema(implementation = ProblemDetail::class),
+                    ),
+                ],
+            ),
+            ApiResponse(
+                responseCode = "504",
+                description = "FINT svarte ikke i tide.",
+                content = [
+                    Content(
+                        mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                        schema = Schema(implementation = ProblemDetail::class),
+                    ),
+                ],
+            ),
+        ],
+    )
+    fun caseExists(
+        @Parameter(description = "Saksår i arkivet.", example = "2024")
+        @PathVariable caseYear: String,
+        @Parameter(description = "Saksnummer i arkivet.", example = "123")
+        @PathVariable caseNumber: String,
+    ): ResponseEntity<Void> {
+        findCase(caseYear, caseNumber)
+        return ResponseEntity.noContent().build()
+    }
+
+    private fun findCase(
+        caseYear: String,
+        caseNumber: String,
+    ): SakResource {
+        val mappeId = "$caseYear/$caseNumber"
+        return caseService.findByMappeId(mappeId)
+            ?: throw ResponseStatusException(HttpStatus.NOT_FOUND, "Case with mappeId=$mappeId could not be found")
     }
 }

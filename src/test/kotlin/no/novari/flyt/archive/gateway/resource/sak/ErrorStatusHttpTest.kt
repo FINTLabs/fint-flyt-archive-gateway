@@ -85,8 +85,20 @@ class ErrorStatusHttpTest(
         assertThat(tokenRequests).containsExactly("password")
     }
 
+    // Only existence counts, so a sak without tittel still exists, and nothing from the sak is returned.
     @ParameterizedTest
-    @ValueSource(strings = [TITLE_PATH, CLIENT_PATH, CLIENT_FILTERED_PATH])
+    @ValueSource(strings = ["""{"tittel":"Tittel"}""", "{}", """{"tittel":" "}"""])
+    fun `sak found in FINT gives 204 without body for the existence check`(body: String) {
+        fint = FintAnswer(200, body)
+
+        val response = get(EXISTS_PATH)
+
+        assertThat(response.status).isEqualTo(204)
+        assertThat(response.raw).isEmpty()
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = [TITLE_PATH, EXISTS_PATH, CLIENT_PATH, CLIENT_FILTERED_PATH])
     fun `sak not found in FINT gives 404`(path: String) {
         fint = FintAnswer(404, "")
 
@@ -98,7 +110,7 @@ class ErrorStatusHttpTest(
     }
 
     @ParameterizedTest
-    @ValueSource(strings = [TITLE_PATH, CLIENT_PATH, CLIENT_FILTERED_PATH])
+    @ValueSource(strings = [TITLE_PATH, EXISTS_PATH, CLIENT_PATH, CLIENT_FILTERED_PATH])
     fun `FINT error gives 502 without the FINT body`(path: String) {
         fint = FintAnswer(500, "SECRET")
 
@@ -115,6 +127,7 @@ class ErrorStatusHttpTest(
         fint = FintAnswer(fintStatus, "")
 
         assertThat(get(TITLE_PATH).status).isEqualTo(502)
+        assertThat(get(EXISTS_PATH).status).isEqualTo(502)
         assertThat(get(CLIENT_PATH).status).isEqualTo(502)
     }
 
@@ -124,6 +137,7 @@ class ErrorStatusHttpTest(
         fint = FintAnswer(200, body)
 
         assertThat(get(TITLE_PATH).status).isEqualTo(502)
+        assertThat(get(EXISTS_PATH).status).isEqualTo(502)
         assertThat(get(CLIENT_PATH).status).isEqualTo(502)
     }
 
@@ -145,11 +159,12 @@ class ErrorStatusHttpTest(
         fintBaseUrl = "http://localhost:1"
 
         assertThat(get(TITLE_PATH).status).isEqualTo(502)
+        assertThat(get(EXISTS_PATH).status).isEqualTo(502)
         assertThat(get(CLIENT_PATH).status).isEqualTo(502)
     }
 
     @ParameterizedTest
-    @ValueSource(strings = [TITLE_PATH, CLIENT_PATH, CLIENT_FILTERED_PATH])
+    @ValueSource(strings = [TITLE_PATH, EXISTS_PATH, CLIENT_PATH, CLIENT_FILTERED_PATH])
     fun `FINT timeout gives 504`(path: String) {
         fint = FintAnswer(200, """{"tittel":"Tittel"}""", delay = FINT_READ_TIMEOUT.multipliedBy(4))
 
@@ -178,7 +193,7 @@ class ErrorStatusHttpTest(
         val (status, body) = answer.split("|", limit = 2)
         passwordGrant = FintAnswer(status.toInt(), body)
 
-        for (path in listOf(TITLE_PATH, CLIENT_PATH)) {
+        for (path in listOf(TITLE_PATH, EXISTS_PATH, CLIENT_PATH)) {
             val response = get(path)
 
             assertThat(response.status).describedAs(path).isEqualTo(502)
@@ -188,7 +203,7 @@ class ErrorStatusHttpTest(
     }
 
     @ParameterizedTest
-    @ValueSource(strings = [TITLE_PATH, CLIENT_PATH])
+    @ValueSource(strings = [TITLE_PATH, EXISTS_PATH, CLIENT_PATH])
     fun `token timeout gives 504`(path: String) {
         passwordGrant = FintAnswer(200, TOKEN, delay = FINT_READ_TIMEOUT.multipliedBy(4))
 
@@ -278,6 +293,9 @@ class ErrorStatusHttpTest(
         assertThat(errorResponses.map { it.first }).contains(
             "GET /api/intern/arkiv/saker/{caseYear}/{caseNumber}/tittel 502",
             "GET /api/intern/arkiv/saker/{caseYear}/{caseNumber}/tittel 504",
+            "GET /api/intern/arkiv/saker/{caseYear}/{caseNumber}/finnes 404",
+            "GET /api/intern/arkiv/saker/{caseYear}/{caseNumber}/finnes 502",
+            "GET /api/intern/arkiv/saker/{caseYear}/{caseNumber}/finnes 504",
             "GET /api/intern-klient/arkiv/saker/{caseYear}/{caseNumber} 504",
             "GET /api/intern-klient/arkiv/saker 400",
             "GET /api/intern-klient/arkiv/saker 504",
@@ -446,6 +464,7 @@ class ErrorStatusHttpTest(
 
     companion object {
         private const val TITLE_PATH = "/api/intern/arkiv/saker/2023/1/tittel"
+        private const val EXISTS_PATH = "/api/intern/arkiv/saker/2023/1/finnes"
         private const val CLIENT_PATH = "/api/intern-klient/arkiv/saker/2023/1"
         private const val CLIENT_FILTERED_PATH = "/api/intern-klient/arkiv/saker?archiveInstanceId=2023/1-[1]"
         private const val REGISTRATION_ID = "fint"

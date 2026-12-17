@@ -57,4 +57,23 @@ class CaseControllerTest {
         verify(caseService).findByMappeId("2023/101")
         verifyNoMoreInteractions(caseService)
     }
+
+    @Test
+    fun `caseExists returns 204 when case is found`() {
+        whenever(caseService.findByMappeId("2023/102")).thenReturn(sakResource)
+
+        val response = caseController.caseExists("2023", "102")
+
+        assertThat(response.statusCode).isEqualTo(HttpStatus.NO_CONTENT)
+        assertThat(response.body).isNull()
+    }
+
+    @Test
+    fun `caseExists returns 404 when case is not found`() {
+        whenever(caseService.findByMappeId("2023/101")).thenReturn(null)
+
+        assertThatThrownBy { caseController.caseExists("2023", "101") }
+            .isInstanceOf(ResponseStatusException::class.java)
+            .hasMessageContaining("Case with mappeId=2023/101 could not be found")
+    }
 }
