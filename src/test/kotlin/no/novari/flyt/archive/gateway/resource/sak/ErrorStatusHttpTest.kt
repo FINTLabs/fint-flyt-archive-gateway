@@ -79,7 +79,7 @@ class ErrorStatusHttpTest(
     }
 
     @ParameterizedTest
-    @ValueSource(strings = [TITLE_PATH, CLIENT_PATH, CLIENT_FILTERED_PATH])
+    @ValueSource(strings = [CLIENT_PATH, CLIENT_FILTERED_PATH])
     fun `sak found in FINT gives 200`(path: String) {
         assertThat(get(path).status).isEqualTo(200)
         assertThat(tokenRequests).containsExactly("password")
@@ -98,7 +98,7 @@ class ErrorStatusHttpTest(
     }
 
     @ParameterizedTest
-    @ValueSource(strings = [TITLE_PATH, EXISTS_PATH, CLIENT_PATH, CLIENT_FILTERED_PATH])
+    @ValueSource(strings = [EXISTS_PATH, CLIENT_PATH, CLIENT_FILTERED_PATH])
     fun `sak not found in FINT gives 404`(path: String) {
         fint = FintAnswer(404, "")
 
@@ -110,7 +110,7 @@ class ErrorStatusHttpTest(
     }
 
     @ParameterizedTest
-    @ValueSource(strings = [TITLE_PATH, EXISTS_PATH, CLIENT_PATH, CLIENT_FILTERED_PATH])
+    @ValueSource(strings = [EXISTS_PATH, CLIENT_PATH, CLIENT_FILTERED_PATH])
     fun `FINT error gives 502 without the FINT body`(path: String) {
         fint = FintAnswer(500, "SECRET")
 
@@ -126,7 +126,6 @@ class ErrorStatusHttpTest(
     fun `other FINT statuses than 404 give 502`(fintStatus: Int) {
         fint = FintAnswer(fintStatus, "")
 
-        assertThat(get(TITLE_PATH).status).isEqualTo(502)
         assertThat(get(EXISTS_PATH).status).isEqualTo(502)
         assertThat(get(CLIENT_PATH).status).isEqualTo(502)
     }
@@ -136,35 +135,20 @@ class ErrorStatusHttpTest(
     fun `empty or unreadable FINT body gives 502`(body: String) {
         fint = FintAnswer(200, body)
 
-        assertThat(get(TITLE_PATH).status).isEqualTo(502)
         assertThat(get(EXISTS_PATH).status).isEqualTo(502)
         assertThat(get(CLIENT_PATH).status).isEqualTo(502)
-    }
-
-    // A case without a title is an incomplete answer from FINT, not a missing case, so not «Ingen treff».
-    @ParameterizedTest
-    @ValueSource(strings = ["{}", """{"tittel":null}""", """{"tittel":""}""", """{"tittel":" "}"""])
-    fun `sak without tittel gives 502 for the title`(body: String) {
-        fint = FintAnswer(200, body)
-
-        val response = get(TITLE_PATH)
-
-        assertThat(response.status).isEqualTo(502)
-        assertProblemDetail(response)
-        assertThat(response.body?.get("detail")?.asString()).isEqualTo("FINT returned a case without tittel")
     }
 
     @Test
     fun `FINT not reachable gives 502`() {
         fintBaseUrl = "http://localhost:1"
 
-        assertThat(get(TITLE_PATH).status).isEqualTo(502)
         assertThat(get(EXISTS_PATH).status).isEqualTo(502)
         assertThat(get(CLIENT_PATH).status).isEqualTo(502)
     }
 
     @ParameterizedTest
-    @ValueSource(strings = [TITLE_PATH, EXISTS_PATH, CLIENT_PATH, CLIENT_FILTERED_PATH])
+    @ValueSource(strings = [EXISTS_PATH, CLIENT_PATH, CLIENT_FILTERED_PATH])
     fun `FINT timeout gives 504`(path: String) {
         fint = FintAnswer(200, """{"tittel":"Tittel"}""", delay = FINT_READ_TIMEOUT.multipliedBy(4))
 
@@ -193,7 +177,7 @@ class ErrorStatusHttpTest(
         val (status, body) = answer.split("|", limit = 2)
         passwordGrant = FintAnswer(status.toInt(), body)
 
-        for (path in listOf(TITLE_PATH, EXISTS_PATH, CLIENT_PATH)) {
+        for (path in listOf(EXISTS_PATH, CLIENT_PATH)) {
             val response = get(path)
 
             assertThat(response.status).describedAs(path).isEqualTo(502)
@@ -203,7 +187,7 @@ class ErrorStatusHttpTest(
     }
 
     @ParameterizedTest
-    @ValueSource(strings = [TITLE_PATH, EXISTS_PATH, CLIENT_PATH])
+    @ValueSource(strings = [EXISTS_PATH, CLIENT_PATH])
     fun `token timeout gives 504`(path: String) {
         passwordGrant = FintAnswer(200, TOKEN, delay = FINT_READ_TIMEOUT.multipliedBy(4))
 
@@ -218,7 +202,7 @@ class ErrorStatusHttpTest(
     fun `refresh failure gives 502`(answer: String) {
         val (status, body) = answer.split("|", limit = 2)
         passwordGrant = FintAnswer(200, TOKEN_WITH_REFRESH)
-        assertThat(get(TITLE_PATH).status).isEqualTo(200)
+        assertThat(get(EXISTS_PATH).status).isEqualTo(204)
         refreshGrant = FintAnswer(status.toInt(), body)
 
         val response = get(CLIENT_PATH)
@@ -231,7 +215,7 @@ class ErrorStatusHttpTest(
     @Test
     fun `refresh timeout gives 504`() {
         passwordGrant = FintAnswer(200, TOKEN_WITH_REFRESH)
-        assertThat(get(TITLE_PATH).status).isEqualTo(200)
+        assertThat(get(EXISTS_PATH).status).isEqualTo(204)
         refreshGrant = FintAnswer(200, TOKEN, delay = FINT_READ_TIMEOUT.multipliedBy(4))
 
         val response = get(CLIENT_PATH)
@@ -259,7 +243,7 @@ class ErrorStatusHttpTest(
 
     @Test
     fun `wrong method gives 405 with Allow`() {
-        val response = exchange(HttpMethod.DELETE, TITLE_PATH)
+        val response = exchange(HttpMethod.DELETE, EXISTS_PATH)
 
         assertThat(response.status).isEqualTo(405)
         assertThat(response.headers.allow).contains(HttpMethod.GET)
@@ -291,8 +275,6 @@ class ErrorStatusHttpTest(
 
         assertThat(errorResponses.filterNot { (_, response) -> response.isProblemDetail() }.map { it.first }).isEmpty()
         assertThat(errorResponses.map { it.first }).contains(
-            "GET /api/intern/arkiv/saker/{caseYear}/{caseNumber}/tittel 502",
-            "GET /api/intern/arkiv/saker/{caseYear}/{caseNumber}/tittel 504",
             "GET /api/intern/arkiv/saker/{caseYear}/{caseNumber}/finnes 404",
             "GET /api/intern/arkiv/saker/{caseYear}/{caseNumber}/finnes 502",
             "GET /api/intern/arkiv/saker/{caseYear}/{caseNumber}/finnes 504",
@@ -463,7 +445,6 @@ class ErrorStatusHttpTest(
     }
 
     companion object {
-        private const val TITLE_PATH = "/api/intern/arkiv/saker/2023/1/tittel"
         private const val EXISTS_PATH = "/api/intern/arkiv/saker/2023/1/finnes"
         private const val CLIENT_PATH = "/api/intern-klient/arkiv/saker/2023/1"
         private const val CLIENT_FILTERED_PATH = "/api/intern-klient/arkiv/saker?archiveInstanceId=2023/1-[1]"
